@@ -1,0 +1,449 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>🇮🇳 Major Rivers of India - Interactive Map</title>
+
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+
+  <!-- Leaflet CSS -->
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+
+  <!-- Leaflet JS -->
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+
+  <!-- html2canvas for download -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+
+  <style>
+    html, body {
+      margin: 0;
+      padding: 0;
+      height: 100%;
+      font-family: 'Segoe UI', Tahoma, sans-serif;
+      overflow: hidden;
+    }
+
+    #map {
+      width: 100%;
+      height: 100%;
+      background: #aad3df;
+    }
+
+    /* Animated river drawing */
+    @keyframes drawLine {
+      from { stroke-dashoffset: 2000; }
+      to { stroke-dashoffset: 0; }
+    }
+
+    .animated-river {
+      stroke-dasharray: 2000;
+      stroke-dashoffset: 2000;
+      animation: drawLine 2.5s ease-in-out forwards;
+    }
+
+    /* River button styles */
+    .river-btn {
+      transition: all 0.2s ease;
+      border: 2px solid transparent;
+    }
+    .river-btn:hover {
+      transform: translateY(-2px);
+      box-shadow: 0 4px 8px rgba(0,0,0,0.15);
+    }
+    .river-btn.active {
+      color: white !important;
+      box-shadow: 0 4px 12px rgba(0,0,0,0.25);
+      transform: translateY(-2px);
+    }
+
+    /* Legend */
+    .legend-box {
+      backdrop-filter: blur(6px);
+    }
+
+    /* Scrollbar for buttons row */
+    .btn-row::-webkit-scrollbar { height: 6px; }
+    .btn-row::-webkit-scrollbar-thumb { background: #93c5fd; border-radius: 3px; }
+
+    /* Mobile responsive */
+    @media (max-width: 640px) {
+      header h1 { font-size: 1rem; }
+      header p { display: none; }
+    }
+  </style>
+</head>
+<body>
+
+<div class="flex flex-col h-screen bg-gradient-to-br from-blue-50 to-indigo-100">
+
+  <!-- Header -->
+  <header class="bg-gradient-to-r from-blue-700 to-indigo-800 text-white shadow-md p-3 md:p-4 flex justify-between items-center flex-wrap gap-2">
+    <div>
+      <h1 class="text-lg md:text-2xl font-bold">🇮🇳 Major Rivers of India - Interactive Map</h1>
+      <p class="text-xs md:text-sm text-blue-100">Click river names to visualize paths, sources & mouths</p>
+    </div>
+    <button id="downloadBtn"
+      class="bg-green-500 hover:bg-green-600 text-white font-semibold px-3 md:px-4 py-2 rounded-lg shadow transition transform hover:scale-105 text-sm md:text-base">
+      📥 Download Map
+    </button>
+  </header>
+
+  <!-- Map Area -->
+  <div id="mapContainer" class="flex-1 relative">
+    <div id="map"></div>
+
+    <!-- Legend -->
+    <div class="legend-box absolute bottom-4 right-4 bg-white bg-opacity-95 p-3 rounded-lg shadow-lg z-[1000] text-xs md:text-sm border border-gray-300">
+      <h4 class="font-bold mb-2 text-gray-800">📍 Legend</h4>
+      <div class="flex items-center gap-2 mb-1">
+        <div class="w-4 h-4 rounded-full bg-blue-600 border-2 border-white shadow"></div>
+        <span>Source (Origin)</span>
+      </div>
+      <div class="flex items-center gap-2 mb-1">
+        <div class="w-4 h-4 rounded-full bg-red-600 border-2 border-white shadow"></div>
+        <span>Mouth (End)</span>
+      </div>
+      <div class="flex items-center gap-2">
+        <div class="w-6 h-1 bg-gradient-to-r from-blue-500 to-purple-500 rounded"></div>
+        <span>River Path</span>
+      </div>
+    </div>
+
+    <!-- Selected Info -->
+    <div id="selectedInfo" class="hidden absolute top-4 left-4 bg-white bg-opacity-95 p-2 px-3 rounded-lg shadow z-[1000] text-xs md:text-sm max-w-xs border border-blue-200"></div>
+  </div>
+
+  <!-- Bottom Buttons -->
+  <div class="bg-white shadow-lg border-t-2 border-blue-200 p-3 md:p-4">
+    <div class="flex items-center justify-between mb-2 md:mb-3 flex-wrap gap-2">
+      <h2 class="text-sm md:text-lg font-bold text-gray-800">🌊 Select Rivers to Visualize</h2>
+      <div class="flex gap-2 md:gap-3 items-center">
+        <label class="flex items-center gap-2 text-xs md:text-sm text-gray-700 cursor-pointer">
+          <input type="checkbox" id="multiSelect" class="w-4 h-4 accent-blue-600" />
+          Compare Multiple
+        </label>
+        <button id="clearBtn"
+          class="bg-gray-200 hover:bg-gray-300 text-gray-800 text-xs md:text-sm font-medium py-1 px-3 rounded transition">
+          Clear All
+        </button>
+      </div>
+    </div>
+    <div id="buttonsRow" class="btn-row flex flex-wrap gap-2 justify-center overflow-x-auto pb-1"></div>
+  </div>
+
+</div>
+
+<script>
+/* =========================
+   RIVERS DATA
+========================= */
+const riversData = [
+  {
+    name: "Indus", color: "#1e40af",
+    source: [32.0, 81.5], mouth: [24.0, 67.3],
+    coordinates: [
+      [32.0, 81.5], [32.5, 80.0], [33.5, 78.5], [34.2, 76.5],
+      [34.8, 74.5], [34.1, 73.2], [33.5, 72.0], [32.0, 71.5],
+      [30.5, 71.0], [28.5, 70.5], [27.0, 69.5], [25.5, 68.5],
+      [24.0, 67.3]
+    ]
+  },
+  {
+    name: "Ganga", color: "#f59e0b",
+    source: [30.99, 78.94], mouth: [21.75, 88.15],
+    coordinates: [
+      [30.99, 78.94], [30.1, 78.27], [29.94, 78.16], [29.38, 78.07],
+      [28.99, 77.90], [27.18, 78.02], [26.46, 80.33], [25.45, 81.84],
+      [25.32, 83.00], [25.59, 85.14], [25.23, 86.97], [24.86, 87.95],
+      [23.25, 88.40], [22.57, 88.36], [21.75, 88.15]
+    ]
+  },
+  {
+    name: "Yamuna", color: "#10b981",
+    source: [31.02, 78.45], mouth: [25.42, 81.88],
+    coordinates: [
+      [31.02, 78.45], [30.45, 77.88], [29.87, 77.65], [28.65, 77.23],
+      [27.18, 78.02], [26.50, 78.17], [26.14, 78.98], [25.99, 79.58],
+      [25.75, 80.85], [25.42, 81.88]
+    ]
+  },
+  {
+    name: "Brahmaputra", color: "#7c3aed",
+    source: [31.0, 82.0], mouth: [23.5, 90.5],
+    coordinates: [
+      [31.0, 82.0], [30.2, 85.0], [29.5, 88.0], [29.2, 91.0],
+      [28.0, 94.5], [27.6, 95.3], [27.3, 95.0], [26.8, 94.2],
+      [26.5, 93.0], [26.2, 91.7], [25.8, 90.5], [24.5, 90.3],
+      [23.5, 90.5]
+    ]
+  },
+  {
+    name: "Ghaghra", color: "#ef4444",
+    source: [30.3, 81.3], mouth: [25.75, 84.65],
+    coordinates: [
+      [30.3, 81.3], [29.5, 81.6], [28.7, 81.6], [28.0, 81.9],
+      [27.5, 82.1], [27.0, 82.4], [26.5, 83.0], [26.1, 83.8],
+      [25.75, 84.65]
+    ]
+  },
+  {
+    name: "Gomti", color: "#ec4899",
+    source: [28.65, 80.10], mouth: [25.50, 83.15],
+    coordinates: [
+      [28.65, 80.10], [28.20, 80.45], [27.75, 80.75], [27.20, 81.00],
+      [26.85, 80.95], [26.76, 81.05], [26.50, 81.50], [26.10, 82.20],
+      [25.80, 82.70], [25.50, 83.15]
+    ]
+  },
+  {
+    name: "Mahanadi", color: "#06b6d4",
+    source: [20.12, 81.89], mouth: [20.28, 86.70],
+    coordinates: [
+      [20.12, 81.89], [20.30, 82.50], [20.70, 83.30], [21.00, 83.97],
+      [21.25, 84.50], [21.40, 85.20], [20.95, 85.80], [20.50, 86.20],
+      [20.28, 86.70]
+    ]
+  },
+  {
+    name: "Godavari", color: "#f97316",
+    source: [19.92, 73.52], mouth: [16.75, 82.35],
+    coordinates: [
+      [19.92, 73.52], [19.80, 74.50], [19.60, 75.50], [19.30, 76.70],
+      [18.95, 78.10], [18.50, 79.10], [18.30, 80.20], [17.80, 81.00],
+      [17.30, 81.80], [16.95, 82.10], [16.75, 82.35]
+    ]
+  },
+  {
+    name: "Krishna", color: "#8b5cf6",
+    source: [17.98, 73.65], mouth: [15.80, 80.90],
+    coordinates: [
+      [17.98, 73.65], [17.70, 74.50], [17.30, 75.40], [16.85, 76.30],
+      [16.50, 77.40], [16.20, 78.40], [16.00, 79.30], [15.85, 80.10],
+      [15.80, 80.90]
+    ]
+  },
+  {
+    name: "Kaveri", color: "#14b8a6",
+    source: [12.38, 75.49], mouth: [11.37, 79.85],
+    coordinates: [
+      [12.38, 75.49], [12.30, 76.20], [12.10, 76.90], [11.90, 77.60],
+      [11.70, 78.20], [11.55, 78.80], [11.40, 79.30], [11.37, 79.85]
+    ]
+  },
+  {
+    name: "Narmada", color: "#dc2626",
+    source: [22.67, 81.76], mouth: [21.65, 72.80],
+    coordinates: [
+      [22.67, 81.76], [22.85, 80.90], [22.95, 79.80], [22.90, 78.70],
+      [22.75, 77.50], [22.60, 76.30], [22.30, 75.20], [22.00, 74.10],
+      [21.85, 73.30], [21.65, 72.80]
+    ]
+  },
+  {
+    name: "Luni", color: "#a16207",
+    source: [26.50, 73.50], mouth: [24.00, 71.40],
+    coordinates: [
+      [26.50, 73.50], [26.20, 73.20], [25.80, 72.90], [25.40, 72.60],
+      [25.00, 72.20], [24.50, 71.80], [24.00, 71.40]
+    ]
+  }
+];
+
+/* =========================
+   INITIALIZE MAP
+========================= */
+const map = L.map('map', {
+  center: [22.5, 80.0],
+  zoom: 5,
+  zoomControl: true,
+  scrollWheelZoom: true
+});
+
+L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+  attribution: '&copy; OpenStreetMap contributors',
+  maxZoom: 18
+}).addTo(map);
+
+/* =========================
+   STATE
+========================= */
+let selectedRivers = [];
+let drawnLayers = {}; // name -> { polyline, sourceMarker, mouthMarker }
+let multiSelect = false;
+
+/* =========================
+   DRAW / REMOVE RIVERS
+========================= */
+function drawRiver(river) {
+  const polyline = L.polyline(river.coordinates, {
+    color: river.color,
+    weight: 4,
+    opacity: 0.9,
+    className: 'animated-river'
+  }).addTo(map);
+
+  polyline.bindTooltip(`<strong>${river.name} River</strong>`, { sticky: true });
+
+  const sourceMarker = L.circleMarker(river.source, {
+    radius: 8, color: '#ffffff', fillColor: '#2563eb',
+    fillOpacity: 1, weight: 2
+  }).addTo(map).bindTooltip(`<strong>Source:</strong> ${river.name}`);
+
+  const mouthMarker = L.circleMarker(river.mouth, {
+    radius: 9, color: '#ffffff', fillColor: '#dc2626',
+    fillOpacity: 1, weight: 2
+  }).addTo(map).bindTooltip(`<strong>Mouth:</strong> ${river.name}`);
+
+  drawnLayers[river.name] = { polyline, sourceMarker, mouthMarker };
+}
+
+function removeRiver(name) {
+  const layers = drawnLayers[name];
+  if (layers) {
+    map.removeLayer(layers.polyline);
+    map.removeLayer(layers.sourceMarker);
+    map.removeLayer(layers.mouthMarker);
+    delete drawnLayers[name];
+  }
+}
+
+function removeAllRivers() {
+  Object.keys(drawnLayers).forEach(removeRiver);
+}
+
+function fitSelectedBounds() {
+  if (selectedRivers.length === 0) {
+    map.setView([22.5, 80.0], 5);
+    return;
+  }
+  const allCoords = selectedRivers.flatMap(r => r.coordinates);
+  const bounds = L.latLngBounds(allCoords);
+  map.fitBounds(bounds, { padding: [60, 60] });
+}
+
+/* =========================
+   BUTTON HANDLING
+========================= */
+const buttonsRow = document.getElementById('buttonsRow');
+const selectedInfo = document.getElementById('selectedInfo');
+
+function renderButtons() {
+  buttonsRow.innerHTML = '';
+  riversData.forEach(river => {
+    const btn = document.createElement('button');
+    const isActive = selectedRivers.some(r => r.name === river.name);
+    btn.className = `river-btn px-3 md:px-4 py-2 rounded-full text-xs md:text-sm font-semibold ${
+      isActive ? 'active' : 'bg-gray-100 text-gray-800 hover:bg-gray-200'
+    }`;
+    if (isActive) {
+      btn.style.backgroundColor = river.color;
+    }
+    btn.textContent = river.name;
+    btn.addEventListener('click', () => toggleRiver(river));
+    buttonsRow.appendChild(btn);
+  });
+}
+
+function updateSelectedInfo() {
+  if (selectedRivers.length === 0) {
+    selectedInfo.classList.add('hidden');
+  } else {
+    selectedInfo.classList.remove('hidden');
+    selectedInfo.innerHTML = `<strong>Selected:</strong> ${selectedRivers.map(r => r.name).join(', ')}`;
+  }
+}
+
+function toggleRiver(river) {
+  const exists = selectedRivers.some(r => r.name === river.name);
+
+  if (exists) {
+    selectedRivers = selectedRivers.filter(r => r.name !== river.name);
+    removeRiver(river.name);
+  } else {
+    if (!multiSelect) {
+      selectedRivers.forEach(r => removeRiver(r.name));
+      selectedRivers = [];
+    }
+    selectedRivers.push(river);
+    drawRiver(river);
+  }
+
+  renderButtons();
+  updateSelectedInfo();
+  fitSelectedBounds();
+}
+
+/* =========================
+   CLEAR & MULTI-SELECT
+========================= */
+document.getElementById('clearBtn').addEventListener('click', () => {
+  removeAllRivers();
+  selectedRivers = [];
+  renderButtons();
+  updateSelectedInfo();
+  fitSelectedBounds();
+});
+
+document.getElementById('multiSelect').addEventListener('change', (e) => {
+  multiSelect = e.target.checked;
+  if (!multiSelect && selectedRivers.length > 1) {
+    const keep = selectedRivers[selectedRivers.length - 1];
+    removeAllRivers();
+    selectedRivers = [keep];
+    drawRiver(keep);
+    renderButtons();
+    updateSelectedInfo();
+    fitSelectedBounds();
+  }
+});
+
+/* =========================
+   DOWNLOAD AS PNG
+========================= */
+document.getElementById('downloadBtn').addEventListener('click', async () => {
+  const btn = document.getElementById('downloadBtn');
+  const originalText = btn.innerHTML;
+  btn.innerHTML = '⏳ Capturing...';
+  btn.disabled = true;
+
+  try {
+    // Wait briefly for any tile rendering
+    await new Promise(r => setTimeout(r, 500));
+
+    const mapContainer = document.getElementById('mapContainer');
+    const canvas = await html2canvas(mapContainer, {
+      useCORS: true,
+      allowTaint: true,
+      logging: false,
+      backgroundColor: '#aad3df',
+      scale: 2
+    });
+
+    const title = selectedRivers.length > 0
+      ? selectedRivers.map(r => r.name).join('-')
+      : 'India';
+
+    const link = document.createElement('a');
+    link.download = `Rivers-Map-${title}.png`;
+    link.href = canvas.toDataURL('image/png');
+    link.click();
+  } catch (err) {
+    console.error(err);
+    alert('Download failed. Please try again.');
+  } finally {
+    btn.innerHTML = originalText;
+    btn.disabled = false;
+  }
+});
+
+/* =========================
+   INITIAL RENDER
+========================= */
+renderButtons();
+</script>
+
+</body>
+</html>
